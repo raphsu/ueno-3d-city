@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>東京・上野 24,140 棟真實建物 3D 城市重建｜國土地理院 DEM5A 實景瀏覽器</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --glass: rgba(10, 15, 24, 0.8);
+      --border: rgba(255, 255, 255, 0.14);
+      --gold: #e5c278;
+      --sky: #60a5fa;
+      --text: #f3f6fa;
+      --muted: rgba(214, 224, 238, 0.72);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #080d16; color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Hiragino Sans", sans-serif; }
+    #webgl { width: 100%; height: 100%; display: block; cursor: grab; }
+    #webgl:active { cursor: grabbing; }
+
+    #loader {
+      position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      background: radial-gradient(circle at 50% 40%, #142238, #070b12); transition: opacity 0.45s ease;
+    }
+    #loader.hidden { opacity: 0; pointer-events: none; }
+    .loader-title { font-size: 22px; font-weight: 800; letter-spacing: 0.04em; }
+    .loader-sub { font-size: 13px; color: var(--muted); font-family: ui-monospace, monospace; }
+    .spinner { width: 34px; height: 34px; border: 3px solid rgba(255,255,255,0.16); border-top-color: var(--gold); border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #hud-top {
+      position: fixed; top: 14px; left: 16px; right: 16px; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 16px; border-radius: 14px; background: var(--glass); border: 1px solid var(--border); backdrop-filter: blur(14px);
+    }
+    .brand-kicker { font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: 0.14em; color: var(--gold); }
+    .brand-title { font-size: 15px; font-weight: 700; margin-top: 2px; }
+    .stats-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .stat-pill {
+      font-family: ui-monospace, monospace; font-size: 11px; padding: 4px 10px; border-radius: 999px;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: #dce7f5;
+    }
+    .stat-pill strong { color: var(--gold); }
+
+    #panel-right {
+      position: fixed; top: 80px; right: 16px; z-index: 20; width: 256px;
+      padding: 14px; border-radius: 14px; background: var(--glass); border: 1px solid var(--border); backdrop-filter: blur(14px);
+      display: flex; flex-direction: column; gap: 13px;
+    }
+    .sec-label { font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: 0.12em; color: var(--sky); margin-bottom: 6px; }
+    .btn-col { display: flex; flex-direction: column; gap: 6px; }
+    .btn-row { display: flex; gap: 6px; }
+    .ctrl-btn {
+      flex: 1; padding: 7px 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600;
+      cursor: pointer; text-align: left; transition: all 0.16s ease;
+    }
+    .ctrl-btn.center { text-align: center; }
+    .ctrl-btn:hover { background: rgba(255,255,255,0.13); color: #fff; }
+    .ctrl-btn.active { background: rgba(229, 194, 120, 0.22); border-color: var(--gold); color: #fff4d6; }
+
+    .slider-row { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
+    input[type="range"] { width: 100%; accent-color: var(--gold); cursor: pointer; }
+    .check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; padding: 2px 0; }
+    .check-row input { accent-color: var(--sky); cursor: pointer; }
+
+    #pins-layer { position: fixed; inset: 0; pointer-events: none; z-index: 12; }
+    .pin {
+      position: absolute; transform: translate(-50%, -100%); padding: 4px 10px; border-radius: 999px;
+      background: rgba(9, 14, 24, 0.84); border: 1px solid rgba(229, 194, 120, 0.65); color: #fff6e0;
+      font-size: 11px; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+    }
+
+    #hud-bottom {
+      position: fixed; left: 16px; right: 16px; bottom: 14px; z-index: 20;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; pointer-events: none;
+    }
+    .hint-box {
+      pointer-events: auto; padding: 10px 14px; border-radius: 12px; background: var(--glass); border: 1px solid var(--border);
+      backdrop-filter: blur(12px); font-size: 12px; color: var(--muted); line-height: 1.55;
+    }
+    .hint-box strong { color: #fff; }
+    .attr-box {
+      pointer-events: auto; padding: 8px 12px; border-radius: 10px; background: rgba(8,12,20,0.72); border: 1px solid rgba(255,255,255,0.1);
+      font-size: 11px; color: rgba(210,220,235,0.7);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="webgl"></canvas>
+  <div id="pins-layer"></div>
+
+  <div id="loader">
+    <div class="spinner"></div>
+    <div class="loader-title">載入東京・上野 24,140 棟真實 3D 城市...</div>
+    <div class="loader-sub" id="loader-status">讀取國土地理院 DEM5A 5m 地形與向量建物緩衝區</div>
+  </div>
+
+  <header id="hud-top">
+    <div>
+      <div class="brand-kicker">GSI DEM5A 5m LIDAR + VECTOR TILES · NO BLENDER / ANGELO REQUIRED</div>
+      <div class="brand-title">東京・上野真實城市 3D 重建（免裝軟體 · 瀏覽器直看）</div>
+    </div>
+    <div class="stats-row">
+      <div class="stat-pill">真實建物 <strong id="stat-bld">24,140</strong> 棟</div>
+      <div class="stat-pill">三角面 <strong id="stat-tri">343,814</strong></div>
+      <div class="stat-pill">真實海拔 <strong id="stat-elev">0.9m – 28.9m</strong></div>
+    </div>
+  </header>
+
+  <aside id="panel-right">
+    <div>
+      <div class="sec-label">真實地標鏡頭 PRESETS</div>
+      <div class="btn-col">
+        <button class="ctrl-btn active" data-cam="overview">🏙 大上野全景鳥瞰</button>
+        <button class="ctrl-btn" data-cam="ueno_station">🚆 JR 上野站・阿美橫丁</button>
+        <button class="ctrl-btn" data-cam="park_pond">🌿 上野台地・不忍池落差</button>
+        <button class="ctrl-btn" data-cam="okachimachi">🏢 御徒町・湯島商圈</button>
+        <button class="ctrl-btn" data-cam="orbit">🎬 自動電影空中巡航</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-label">光影氛圍 LIGHTING</div>
+      <div class="btn-row">
+        <button class="ctrl-btn center active" data-mood="sunset">夕陽</button>
+        <button class="ctrl-btn center" data-mood="day">白晝</button>
+        <button class="ctrl-btn center" data-mood="night">夜景</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-label">真實地形起伏放大</div>
+      <div class="slider-row">
+        <span>DEM5A 垂直倍率</span>
+        <strong id="exag-val">1.4x</strong>
+      </div>
+      <input id="exag-slider" type="range" min="1.0" max="3.2" step="0.1" value="1.4" />
+    </div>
+
+    <div>
+      <div class="sec-label">顯示圖層</div>
+      <label class="check-row"><input id="chk-photo" type="checkbox" checked /><span>國土地理院航空寫真底圖</span></label>
+      <label class="check-row"><input id="chk-pins" type="checkbox" checked /><span>真實地標懸浮標記</span></label>
+    </div>
+  </aside>
+
+  <footer id="hud-bottom">
+    <div class="hint-box">
+      <strong>操作方式：</strong>左鍵拖曳旋轉視角 ｜ 滾輪縮放拉近 ｜ <strong>WASD / 方向鍵</strong> 自由低空飛行（<strong>Q/E</strong> 升降高度）
+    </div>
+    <div class="attr-box">
+      ※地圖資料：國土地理院（標高タイル DEM5A・ベクトルタイル・シームレス空中写真加工）
+    </div>
+  </footer>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    const canvas = document.getElementById('webgl');
+    const loader = document.getElementById('loader');
+    const loaderStatus = document.getElementById('loader-status');
+    const pinsLayer = document.getElementById('pins-layer');
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1b2b42);
+    scene.fog = new THREE.FogExp2(0x2c3c52, 0.00042);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 2, 9000);
+
+    // Lighting rig (dynamically switched between sunset / day / night)
+    const hemi = new THREE.HemisphereLight(0xffdfc2, 0x3b485e, 0.85);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xffc98b, 2.4);
+    sun.position.set(-720, 460, 560);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -1300;
+    sun.shadow.camera.right = 1300;
+    sun.shadow.camera.top = 1300;
+    sun.shadow.camera.bottom = -1300;
+    sun.shadow.camera.near = 50;
+    sun.shadow.camera.far = 3200;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+
+    const fill = new THREE.DirectionalLight(0x88b4e6, 0.55);
+    fill.position.set(600, 320, -600);
+    scene.add(fill);
+
+    // Real Tokyo Ueno GPS Landmarks converted to local meters relative to (35.7138, 139.7773)
+    // X = East (+), Z = -North (South +)
+    const LANDMARKS = [
+      { name: 'JR 上野駅', pos: [0, 34, 0] },
+      { name: '上野恩賜公園（高台）', pos: [-340, 48, -210] },
+      { name: '不忍池（低地）', pos: [-560, 26, 220] },
+      { name: '阿美橫丁商店街', pos: [-20, 28, 360] },
+      { name: 'JR 御徒町・松坂屋', pos: [-20, 46, 680] },
+      { name: '湯島天滿宮', pos: [-780, 46, 660] },
+      { name: '東京國立博物館', pos: [-110, 44, -560] }
+    ];
+    const pinEls = LANDMARKS.map((lm) => {
+      const el = document.createElement('div');
+      el.className = 'pin';
+      el.textContent = lm.name;
+      pinsLayer.appendChild(el);
+      return { el, vec: new THREE.Vector3(...lm.pos) };
+    });
+
+    // Materials for all 24,140 buildings
+    const matRes = new THREE.MeshStandardMaterial({ color: 0xd8d3c9, roughness: 0.78, metalness: 0.06 });
+    const matCom = new THREE.MeshStandardMaterial({ color: 0x6c849e, roughness: 0.24, metalness: 0.55, emissive: 0x000000, emissiveIntensity: 0.0 });
+    const matPub = new THREE.MeshStandardMaterial({ color: 0xc2b398, roughness: 0.56, metalness: 0.14 });
+    const matRoof = new THREE.MeshStandardMaterial({ color: 0x434a54, roughness: 0.86, metalness: 0.08 });
+    const bldMats = [matRes, matCom, matPub, matRoof];
+
+    const cityRoot = new THREE.Group();
+    scene.add(cityRoot);
+
+    let terrainMat = null;
+    let photoTex = null;
+
+    async function loadBinFloat32(url) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Failed loading ${url}: ${res.status}`);
+      return new Float32Array(await res.arrayBuffer());
+    }
+
+    async function initCity() {
+      const meta = await (await fetch('./web_data/web_city_meta.json')).json();
+      document.getElementById('stat-bld').textContent = meta.buildings.toLocaleString();
+      const totalTris = Object.values(meta.buckets).reduce((s, b) => s + b.tris, 0);
+      document.getElementById('stat-tri').textContent = totalTris.toLocaleString();
+      document.getElementById('stat-elev').textContent = `${meta.terrain.min_h.toFixed(1)}m – ${meta.terrain.max_h.toFixed(1)}m`;
+
+      loaderStatus.textContent = '載入 DEM5A 地形網格與 24,140 棟真實建物幾何...';
+
+      const [heights, texLoaded, ...binPairs] = await Promise.all([
+        loadBinFloat32('./web_data/terrain_heights.bin'),
+        new THREE.TextureLoader().loadAsync('./city_ueno/terrain_satellite.jpg'),
+        loadBinFloat32('./web_data/b_0_pos.bin'), loadBinFloat32('./web_data/b_0_nrm.bin'),
+        loadBinFloat32('./web_data/b_1_pos.bin'), loadBinFloat32('./web_data/b_1_nrm.bin'),
+        loadBinFloat32('./web_data/b_2_pos.bin'), loadBinFloat32('./web_data/b_2_nrm.bin'),
+        loadBinFloat32('./web_data/b_3_pos.bin'), loadBinFloat32('./web_data/b_3_nrm.bin'),
+      ]);
+
+      photoTex = texLoaded;
+      photoTex.colorSpace = THREE.SRGBColorSpace;
+      photoTex.anisotropy = 8;
+
+      // 1. Build 1:1 GSI DEM5A Terrain Mesh
+      const t = meta.terrain;
+      const wSpan = t.max_x - t.min_x;
+      const hSpan = t.max_y - t.min_y;
+      const terGeo = new THREE.PlaneGeometry(wSpan, hSpan, t.cols - 1, t.rows - 1);
+      terGeo.rotateX(-Math.PI / 2);
+      const posAttr = terGeo.attributes.position;
+      const cx = (t.min_x + t.max_x) * 0.5;
+      const cz = -((t.min_y + t.max_y) * 0.5);
+
+      for (let i = 0; i < posAttr.count; i++) {
+        posAttr.setX(i, posAttr.getX(i) + cx);
+        posAttr.setY(i, heights[i]);
+        posAttr.setZ(i, posAttr.getZ(i) + cz);
+      }
+      terGeo.computeVertexNormals();
+
+      terrainMat = new THREE.MeshStandardMaterial({
+        map: photoTex,
+        roughness: 0.9,
+        metalness: 0.04
+      });
+      const terrainMesh = new THREE.Mesh(terGeo, terrainMat);
+      terrainMesh.receiveShadow = true;
+      cityRoot.add(terrainMesh);
+
+      // 2. Build all 4 merged building BufferGeometries (24,140 buildings in 4 draw calls!)
+      for (let cls = 0; cls < 4; cls++) {
+        const pos = binPairs[cls * 2];
+        const nrm = binPairs[cls * 2 + 1];
+        if (!pos.length) continue;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+        const mesh = new THREE.Mesh(geo, bldMats[cls]);
+        mesh.castShadow = cls !== 3;
+        mesh.receiveShadow = true;
+        cityRoot.add(mesh);
+      }
+
+      // Apply initial 1.4x terrain/height visual clarity
+      cityRoot.scale.y = 1.4;
+      loader.classList.add('hidden');
+    }
+
+    // Camera Presets & Smooth Orbit/Fly Controls
+    const CAM_PRESETS = {
+      overview:     { pos: [780, 480, 920],  target: [-80, 25, 80],   orbit: false },
+      ueno_station: { pos: [260, 145, 360],  target: [-20, 22, 80],   orbit: false },
+      park_pond:    { pos: [-820, 220, 440], target: [-280, 24, -80], orbit: false },
+      okachimachi:  { pos: [340, 195, 1020], target: [-140, 26, 560], orbit: false },
+      orbit:        { pos: [760, 390, 820],  target: [-60, 24, 60],   orbit: true  }
+    };
+
+    const camPos = new THREE.Vector3(780, 480, 920);
+    const camTarget = new THREE.Vector3(-80, 25, 80);
+    let desiredPos = camPos.clone();
+    let desiredTarget = camTarget.clone();
+    let autoOrbit = false;
+    let orbitAngle = 0.72;
+
+    let dragging = false, lastX = 0, lastY = 0;
+    const keys = new Set();
+
+    canvas.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      autoOrbit = false;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+
+      // Smooth spherical orbit around target
+      const offset = desiredPos.clone().sub(desiredTarget);
+      const sph = new THREE.Spherical().setFromVector3(offset);
+      sph.theta -= dx * 0.0055;
+      sph.phi = THREE.MathUtils.clamp(sph.phi - dy * 0.0045, 0.14, 1.48);
+      offset.setFromSpherical(sph);
+      desiredPos.copy(desiredTarget).add(offset);
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      dragging = false;
+      try { canvas.releasePointerCapture(e.pointerId); } catch {}
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      autoOrbit = false;
+      const offset = desiredPos.clone().sub(desiredTarget);
+      const scale = e.deltaY > 0 ? 1.12 : 0.89;
+      offset.multiplyScalar(scale);
+      const len = THREE.MathUtils.clamp(offset.length(), 85, 2800);
+      offset.setLength(len);
+      desiredPos.copy(desiredTarget).add(offset);
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => keys.add(e.key.toLowerCase()));
+    window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+
+    // UI Controls
+    document.querySelectorAll('[data-cam]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-cam]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const p = CAM_PRESETS[btn.dataset.cam];
+        desiredPos.set(...p.pos);
+        desiredTarget.set(...p.target);
+        autoOrbit = p.orbit;
+      });
+    });
+
+    document.querySelectorAll('[data-mood]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-mood]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const m = btn.dataset.mood;
+        if (m === 'sunset') {
+          scene.background.setHex(0x28364d);
+          scene.fog.color.setHex(0x3a475c);
+          sun.color.setHex(0xffc98b); sun.intensity = 2.4; sun.position.set(-720, 420, 560);
+          hemi.color.setHex(0xffdfc2); hemi.intensity = 0.85;
+          matCom.emissive.setHex(0x000000); matCom.emissiveIntensity = 0.0;
+          matRes.color.setHex(0xd8d3c9);
+        } else if (m === 'day') {
+          scene.background.setHex(0x9ec4e6);
+          scene.fog.color.setHex(0xc2d8ec);
+          sun.color.setHex(0xfff7e8); sun.intensity = 2.2; sun.position.set(-420, 920, 480);
+          hemi.color.setHex(0xf2f7ff); hemi.intensity = 1.05;
+          matCom.emissive.setHex(0x000000); matCom.emissiveIntensity = 0.0;
+          matRes.color.setHex(0xe3dfd6);
+        } else {
+          // Tokyo Night Skyline
+          scene.background.setHex(0x080f1e);
+          scene.fog.color.setHex(0x0c1528);
+          sun.color.setHex(0x6b95d6); sun.intensity = 0.85; sun.position.set(-400, 600, 500);
+          hemi.color.setHex(0x243b66); hemi.intensity = 0.65;
+          matCom.emissive.setHex(0xffc875); matCom.emissiveIntensity = 0.55;
+          matRes.color.setHex(0x6a7280);
+        }
+      });
+    });
+
+    const exagSlider = document.getElementById('exag-slider');
+    const exagVal = document.getElementById('exag-val');
+    exagSlider.addEventListener('input', () => {
+      const v = parseFloat(exagSlider.value);
+      exagVal.textContent = `${v.toFixed(1)}x`;
+      cityRoot.scale.y = v;
+    });
+
+    document.getElementById('chk-photo').addEventListener('change', (e) => {
+      if (!terrainMat) return;
+      terrainMat.map = e.target.checked ? photoTex : null;
+      terrainMat.color.setHex(e.target.checked ? 0xffffff : 0x3b444e);
+      terrainMat.needsUpdate = true;
+    });
+
+    let showPins = true;
+    document.getElementById('chk-pins').addEventListener('change', (e) => {
+      showPins = e.target.checked;
+      pinsLayer.style.display = showPins ? 'block' : 'none';
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+    const tmp = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (autoOrbit) {
+        orbitAngle += dt * 0.14;
+        desiredPos.set(
+          desiredTarget.x + Math.cos(orbitAngle) * 860,
+          340 + Math.sin(orbitAngle * 1.5) * 65,
+          desiredTarget.z + Math.sin(orbitAngle) * 860
+        );
+      }
+
+      // WASD / Arrow / Q-E Free Low-Altitude Flight
+      const flySpeed = 280 * dt;
+      const fwd = new THREE.Vector3();
+      camera.getWorldDirection(fwd);
+      fwd.y = 0;
+      if (fwd.lengthSq() > 0.001) fwd.normalize();
+      const right = new THREE.Vector3().crossVectors(fwd, THREE.Object3D.DEFAULT_UP).normalize();
+
+      const move = new THREE.Vector3();
+      if (keys.has('w') || keys.has('arrowup')) move.addScaledVector(fwd, flySpeed);
+      if (keys.has('s') || keys.has('arrowdown')) move.addScaledVector(fwd, -flySpeed);
+      if (keys.has('d') || keys.has('arrowright')) move.addScaledVector(right, flySpeed);
+      if (keys.has('a') || keys.has('arrowleft')) move.addScaledVector(right, -flySpeed);
+      if (keys.has('e')) move.y += flySpeed * 0.7;
+      if (keys.has('q')) move.y -= flySpeed * 0.7;
+      if (move.lengthSq() > 0) {
+        autoOrbit = false;
+        desiredPos.add(move);
+        desiredTarget.add(move);
+        desiredPos.y = Math.max(25, desiredPos.y);
+      }
+
+      camPos.lerp(desiredPos, Math.min(1, dt * 6));
+      camTarget.lerp(desiredTarget, Math.min(1, dt * 6));
+      camera.position.copy(camPos);
+      camera.lookAt(camTarget);
+
+      // Project 3D landmark pins
+      if (showPins) {
+        pinEls.forEach(({ el, vec }) => {
+          tmp.copy(vec);
+          tmp.y *= cityRoot.scale.y;
+          tmp.project(camera);
+          if (tmp.z > 1 || tmp.z < -1) {
+            el.style.display = 'none';
+            return;
+          }
+          const sx = (tmp.x * 0.5 + 0.5) * window.innerWidth;
+          const sy = (-tmp.y * 0.5 + 0.5) * window.innerHeight;
+          if (sx < 40 || sx > window.innerWidth - 280 || sy < 75 || sy > window.innerHeight - 65) {
+            el.style.display = 'none';
+            return;
+          }
+          el.style.display = 'block';
+          el.style.left = `${sx}px`;
+          el.style.top = `${sy}px`;
+        });
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    initCity().catch((err) => {
+      loaderStatus.textContent = `載入失敗：${err.message}`;
+      console.error(err);
+    });
+    animate();
+  </script>
+</body>
+</html>
